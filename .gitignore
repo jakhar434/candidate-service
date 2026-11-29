@@ -1,0 +1,14 @@
+# Build output
+target/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+
+# OS files
+.DS_Store
+
+# Local secrets and logs
+.env
+*.log

@@ -1,0 +1,15 @@
+# Development-only settings, used when the 'local' profile is active.
+# These credentials exist only on a developer machine. Never reuse them anywhere else.
+spring:
+  datasource:
+    username: candidates_app
+    password: candidates_local
+
+app:
+  security:
+    admin:
+      username: admin
+      password: admin-local-pass
+    viewer:
+      username: viewer
+      password: viewer-local-pass

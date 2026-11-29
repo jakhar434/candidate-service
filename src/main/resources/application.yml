@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: candidate-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/candidates}
+    # Credentials have no defaults: the app refuses to start until they are provided,
+    # either as environment variables or through the 'local' profile on a dev machine.
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 5000      # ms: fail fast instead of hanging when the database is down
+  jpa:
+    open-in-view: false             # no lazy loading while writing the response; services return DTOs
+    hibernate:
+      ddl-auto: validate            # Flyway owns the schema; Hibernate only checks that it matches the entities
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  data:
+    web:
+      pageable:
+        max-page-size: 100          # requests for bigger pages are capped at 100
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  error:
+    include-stacktrace: never
+    include-message: never
+
+app:
+  security:
+    admin:
+      username: ${APP_ADMIN_USERNAME}
+      password: ${APP_ADMIN_PASSWORD}
+    viewer:
+      username: ${APP_VIEWER_USERNAME}
+      password: ${APP_VIEWER_PASSWORD}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  pattern:
+    # Adds the request ID (set by RequestIdFilter) to every log line
+    level: "%5p [requestId=%X{requestId:-}]"
