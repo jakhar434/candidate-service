@@ -301,7 +301,10 @@ class CandidateControllerTest {
             mockMvc.perform(get(BASE_URL))
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().exists("WWW-Authenticate"))
-                    .andExpect(jsonPath("$.title").value("Authentication required"));
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.title").value("Authentication required"))
+                    .andExpect(jsonPath("$.status").value(401))
+                    .andExpect(jsonPath("$.instance").value(BASE_URL));
             verifyNoInteractions(service);
         }
 
