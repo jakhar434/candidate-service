@@ -2,10 +2,16 @@ package com.rajat.candidates.controller;
 
 import com.rajat.candidates.dto.CandidateRequest;
 import com.rajat.candidates.dto.CandidateResponse;
+import com.rajat.candidates.dto.CandidateSearchCriteria;
+import com.rajat.candidates.dto.PageResponse;
 import com.rajat.candidates.service.CandidateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -45,6 +51,17 @@ public class CandidateController {
                 .buildAndExpand(created.id())
                 .toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    @GetMapping
+    @Operation(summary = "Search and filter candidates",
+            description = "All filters are optional and combined with AND. Paging is zero-based; "
+                    + "page size is capped at 100. Default sort: newest first.")
+    public PageResponse<CandidateResponse> search(
+            @ParameterObject @Valid CandidateSearchCriteria criteria,
+            @ParameterObject @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return service.search(criteria, pageable);
     }
 
     @GetMapping("/{id}")

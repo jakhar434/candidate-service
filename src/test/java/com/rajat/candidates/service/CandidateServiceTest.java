@@ -2,16 +2,24 @@ package com.rajat.candidates.service;
 
 import com.rajat.candidates.dto.CandidateRequest;
 import com.rajat.candidates.dto.CandidateResponse;
+import com.rajat.candidates.dto.CandidateSearchCriteria;
 import com.rajat.candidates.exception.CandidateNotFoundException;
 import com.rajat.candidates.exception.DuplicateEmailException;
+import com.rajat.candidates.exception.InvalidRequestException;
 import com.rajat.candidates.model.Candidate;
 import com.rajat.candidates.model.CandidateStatus;
 import com.rajat.candidates.repository.CandidateRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.util.Optional;
 import java.util.Set;
@@ -22,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Unit tests for business rules. The repository is mocked, so no database or Spring context is needed. */
@@ -121,6 +130,42 @@ class CandidateServiceTest {
 
         assertThatThrownBy(() -> service.delete(99L)).isInstanceOf(CandidateNotFoundException.class);
         verify(repository, never()).delete(any(Candidate.class));
+    }
+
+    @Test
+    void searchRejectsSortFieldThatIsNotAllowed() {
+        Pageable sortByEmail = PageRequest.of(0, 20, Sort.by("email"));
+
+        assertThatThrownBy(() -> service.search(noFilters(), sortByEmail))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Cannot sort by 'email'");
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void searchRejectsMinExperienceGreaterThanMax() {
+        CandidateSearchCriteria criteria = new CandidateSearchCriteria(null, null, null, null, 8, 3);
+
+        assertThatThrownBy(() -> service.search(criteria, PageRequest.of(0, 20)))
+                .isInstanceOf(InvalidRequestException.class);
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void searchAddsIdAsTieBreakerInTheSameDirection() {
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+
+        service.search(noFilters(), PageRequest.of(1, 10, Sort.by(Sort.Direction.DESC, "createdAt")));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findAll(any(Specification.class), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isEqualTo(1);
+        assertThat(pageable.getValue().getSort()).containsExactly(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+    }
+
+    private static CandidateSearchCriteria noFilters() {
+        return new CandidateSearchCriteria(null, null, null, null, null, null);
     }
 
     private static CandidateRequest request(String email, CandidateStatus status) {
