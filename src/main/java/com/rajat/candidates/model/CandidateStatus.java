@@ -1,9 +1,6 @@
 package com.rajat.candidates.model;
 
-/**
- * Where a candidate is in the hiring pipeline.
- * Stored as text; the database CHECK constraint in V1__create_candidates.sql lists the same values.
- */
+/** Where a candidate is in the hiring process. */
 public enum CandidateStatus {
     NEW,
     SCREENING,

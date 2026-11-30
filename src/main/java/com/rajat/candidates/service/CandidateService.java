@@ -2,15 +2,12 @@ package com.rajat.candidates.service;
 
 import com.rajat.candidates.dto.CandidateRequest;
 import com.rajat.candidates.dto.CandidateResponse;
-import com.rajat.candidates.dto.CandidateSearchCriteria;
 import com.rajat.candidates.dto.PageResponse;
 import com.rajat.candidates.exception.CandidateNotFoundException;
 import com.rajat.candidates.exception.DuplicateEmailException;
-import com.rajat.candidates.exception.InvalidRequestException;
-import com.rajat.candidates.mapper.CandidateMapper;
 import com.rajat.candidates.model.Candidate;
+import com.rajat.candidates.model.CandidateStatus;
 import com.rajat.candidates.repository.CandidateRepository;
-import com.rajat.candidates.repository.CandidateSpecifications;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -20,21 +17,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
-/**
- * Business rules for candidates. Every public method runs in a transaction and returns DTOs,
- * so entities never leave this layer.
- * Logs contain ids only, never names, emails or phone numbers.
- */
+/** Business rules: unique email, "not found" handling, and cleaning up input before it is stored or searched. */
 @Service
 public class CandidateService {
 
     private static final Logger log = LoggerFactory.getLogger(CandidateService.class);
-
-    /** Fields clients may sort by. Kept in the order shown in error messages. */
-    private static final List<String> SORTABLE_FIELDS =
-            List.of("createdAt", "updatedAt", "firstName", "lastName", "yearsOfExperience");
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final CandidateRepository repository;
 
@@ -44,83 +35,79 @@ public class CandidateService {
 
     @Transactional
     public CandidateResponse create(CandidateRequest request) {
-        String email = CandidateMapper.normalizeEmail(request.email());
-        // Friendly early check. Two simultaneous requests can both pass it; the database
-        // UNIQUE constraint then rejects the second one and the error handler returns 409.
-        if (repository.existsByEmail(email)) {
+        if (repository.existsByEmail(lowercase(request.email()))) {
             throw new DuplicateEmailException();
         }
-
         Candidate candidate = new Candidate();
-        CandidateMapper.copyToEntity(request, candidate);
-        Candidate saved = repository.saveAndFlush(candidate);
-
-        log.info("Created candidate id={}", saved.getId());
-        return CandidateMapper.toResponse(saved);
+        copyFields(request, candidate);
+        repository.saveAndFlush(candidate);
+        log.info("Created candidate {}", candidate.getId());
+        return CandidateResponse.from(candidate);
     }
 
     @Transactional(readOnly = true)
     public CandidateResponse get(Long id) {
-        return CandidateMapper.toResponse(findOrThrow(id));
+        return CandidateResponse.from(findOrThrow(id));
     }
 
     @Transactional
     public CandidateResponse update(Long id, CandidateRequest request) {
         Candidate candidate = findOrThrow(id);
-        String email = CandidateMapper.normalizeEmail(request.email());
-        if (repository.existsByEmailAndIdNot(email, id)) {
+        if (repository.existsByEmailAndIdNot(lowercase(request.email()), id)) {
             throw new DuplicateEmailException();
         }
-
-        CandidateMapper.copyToEntity(request, candidate);
-        // Flush now (not at commit) so the response shows the new version and updatedAt.
-        Candidate saved = repository.saveAndFlush(candidate);
-
-        log.info("Updated candidate id={} version={}", id, saved.getVersion());
-        return CandidateMapper.toResponse(saved);
+        copyFields(request, candidate);
+        repository.saveAndFlush(candidate); // write now, so updatedAt is already set in the response
+        log.info("Updated candidate {}", id);
+        return CandidateResponse.from(candidate);
     }
 
     @Transactional
     public void delete(Long id) {
-        Candidate candidate = findOrThrow(id);
-        repository.delete(candidate);
-        log.info("Deleted candidate id={}", id);
+        repository.delete(findOrThrow(id));
+        log.info("Deleted candidate {}", id);
     }
 
-    /** Search and filter with paging. Only known fields can be used for sorting. */
     @Transactional(readOnly = true)
-    public PageResponse<CandidateResponse> search(CandidateSearchCriteria criteria, Pageable pageable) {
-        if (criteria.minExperience() != null && criteria.maxExperience() != null
-                && criteria.minExperience() > criteria.maxExperience()) {
-            throw new InvalidRequestException("minExperience must not be greater than maxExperience");
-        }
+    public PageResponse<CandidateResponse> search(String q, CandidateStatus status, String location, String skill,
+                                                  Integer minExperience, Integer maxExperience,
+                                                  int page, int size) {
+        // Newest first. The page size is capped so one request can never load the whole table.
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE),
+                Sort.by("id").descending());
 
-        Page<CandidateResponse> page = repository
-                .findAll(CandidateSpecifications.matching(criteria), withSafeSort(pageable))
-                .map(CandidateMapper::toResponse);
-        return PageResponse.from(page);
+        String text = lowercase(q);
+        String pattern = (text == null) ? null : "%" + text + "%"; // % means "any characters" in SQL LIKE
+
+        Page<Candidate> result = repository.search(pattern, status, lowercase(location), lowercase(skill),
+                minExperience, maxExperience, pageable);
+        return PageResponse.from(result.map(CandidateResponse::from));
     }
 
     private Candidate findOrThrow(Long id) {
         return repository.findById(id).orElseThrow(() -> new CandidateNotFoundException(id));
     }
 
-    /**
-     * Rejects sorting on fields that are not on the allowed list (unknown or unindexed columns),
-     * and adds the id as a tie-breaker so rows with the same sort value never swap between pages.
-     */
-    private static Pageable withSafeSort(Pageable pageable) {
-        for (Sort.Order order : pageable.getSort()) {
-            if (!SORTABLE_FIELDS.contains(order.getProperty())) {
-                throw new InvalidRequestException("Cannot sort by '" + order.getProperty()
-                        + "'. Allowed fields: " + String.join(", ", SORTABLE_FIELDS));
+    private void copyFields(CandidateRequest request, Candidate candidate) {
+        candidate.setFirstName(request.firstName().trim());
+        candidate.setLastName(request.lastName().trim());
+        candidate.setEmail(lowercase(request.email()));
+        candidate.setPhone(request.phone());
+        candidate.setLocation(request.location());
+        candidate.setYearsOfExperience(request.yearsOfExperience());
+        candidate.setStatus(request.status());
+
+        Set<String> skills = new HashSet<>();
+        if (request.skills() != null) {
+            for (String skill : request.skills()) {
+                skills.add(lowercase(skill));
             }
         }
-        Sort.Direction tieBreakerDirection = pageable.getSort().stream()
-                .findFirst()
-                .map(Sort.Order::getDirection)
-                .orElse(Sort.Direction.ASC);
-        Sort sort = pageable.getSort().and(Sort.by(tieBreakerDirection, "id"));
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort);
+        candidate.setSkills(skills);
+    }
+
+    /** Trims and lowercases, so "Java " and "java" are treated as the same value. Blank becomes null. */
+    private static String lowercase(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim().toLowerCase();
     }
 }

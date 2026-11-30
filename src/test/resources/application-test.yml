@@ -1,9 +1,0 @@
-# Users for automated tests only. The database for tests comes from EmbeddedPostgresSupport.
-app:
-  security:
-    admin:
-      username: test-admin
-      password: test-admin-pass
-    viewer:
-      username: test-viewer
-      password: test-viewer-pass

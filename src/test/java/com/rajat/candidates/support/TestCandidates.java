@@ -3,9 +3,10 @@ package com.rajat.candidates.support;
 import com.rajat.candidates.model.Candidate;
 import com.rajat.candidates.model.CandidateStatus;
 
+import java.util.HashSet;
 import java.util.Set;
 
-/** Builds valid candidates for tests; each test changes only the fields it cares about. */
+/** Builds a valid candidate for tests. Each test then changes only the fields it cares about. */
 public final class TestCandidates {
 
     private TestCandidates() {
@@ -18,10 +19,9 @@ public final class TestCandidates {
         candidate.setEmail(email);
         candidate.setPhone("+91 98765 43210");
         candidate.setLocation("Bengaluru");
-        candidate.setCurrentTitle("Software Engineer");
         candidate.setYearsOfExperience(3);
         candidate.setStatus(CandidateStatus.NEW);
-        candidate.setSkills(Set.of("java", "spring"));
+        candidate.setSkills(new HashSet<>(Set.of("java", "spring")));
         return candidate;
     }
 }
